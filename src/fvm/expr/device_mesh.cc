@@ -4,9 +4,18 @@ namespace fvm {
 
 namespace {
 
+// Copy with the default layout of the device (LayoutLeft on GPUs): it differs
+// from the host one, so the copy goes through a host mirror of the device view
 template <typename T>
-auto toDevice(const Kokkos::View<T, Kokkos::LayoutRight, HostSpace> &host) {
-  return Kokkos::create_mirror_view_and_copy(MemSpace(), host);
+Kokkos::View<T, MemSpace>
+toDevice(const Kokkos::View<T, Kokkos::LayoutRight, HostSpace> &host) {
+  Kokkos::View<T, MemSpace> dev(
+      Kokkos::view_alloc(Kokkos::WithoutInitializing, host.label()),
+      host.extent(0));
+  auto mirror = Kokkos::create_mirror_view(dev);
+  Kokkos::deep_copy(mirror, host);
+  Kokkos::deep_copy(dev, mirror);
+  return dev;
 }
 
 template <ItemId From, typename To>
@@ -29,7 +38,7 @@ Adjacency makeAdjacency(const PerItemVector<From, To> &conn) {
 
 template <ItemId Kind>
 Kokkos::View<double *[3], Kokkos::LayoutRight, HostSpace>
-padded(const PerItemArray<Kind, double> &values, const char *name) {
+padded(const PerItemArray<Kind, double> &values, const std::string &name) {
   Kokkos::View<double *[3], Kokkos::LayoutRight, HostSpace> res(name,
                                                                 values.size());
   for (size_t i = 0; i < values.size(); i++)

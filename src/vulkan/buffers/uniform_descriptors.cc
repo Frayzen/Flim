@@ -10,7 +10,11 @@
 #include <vulkan/vulkan_core.h>
 
 #define STB_IMAGE_IMPLEMENTATION
+// nvcc drops the "fall through" comments gcc looks for
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
 #include <utils/stb_image.h>
+#pragma GCC diagnostic pop
 
 namespace Flim {
 ImageUniDesc::ImageUniDesc(int binding, std::string path, int shaderStage)

@@ -1,4 +1,5 @@
 #include "mesh_utils.hh"
+#include <cassert>
 #include "api/render/mesh.hh"
 #include <Eigen/Eigen>
 #include <Eigen/src/Core/Matrix.h>

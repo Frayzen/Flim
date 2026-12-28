@@ -45,12 +45,12 @@ struct FieldDisplaySettings {
 //  - vector results also get one arrow per element,
 //  - edge results are drawn as tubes along the edges of the drawn faces.
 //
-// Data path (no Vulkan/Kokkos interop yet): Kokkos kernels fill views in the
-// default memory space, they are deep-copied to host mirrors, and the vertex
-// attributes copy the mirrors into the mapped Vulkan buffers each frame.
+// Data path: the Kokkos kernels of refresh() write straight into the Vulkan
+// vertex buffers. With CUDA or HIP these live in GPU memory shared by both APIs
+// (external memory): field values never go through the host.
 class FieldView {
 public:
-  // Must be constructed before FlimAPI::setupGraphics()
+  // Needs an initialized FlimAPI; not to be created while recording a frame
   FieldView(Scene &scene, const fvm::Mesh &mesh, const fvm::DeviceMesh &dmesh);
   // Unregisters its renderers (they reference the params owned here)
   ~FieldView();
@@ -116,12 +116,13 @@ private:
   Kokkos::View<int *, fvm::MemSpace> cellVisible;
   Kokkos::View<int *, fvm::MemSpace> faceShown;
   Kokkos::View<int *[2], fvm::MemSpace> edgeNodes;
-  Kokkos::View<float *[12], fvm::MemSpace> edgeData;
-  Kokkos::View<float *[12], fvm::MemSpace>::host_mirror_type hostEdgeData;
-  Kokkos::View<float *[2], fvm::MemSpace> vertexData; // value, visible
-  Kokkos::View<float *[2], fvm::MemSpace>::host_mirror_type hostVertexData;
-  Kokkos::View<float *[8], fvm::MemSpace> arrowData;
-  Kokkos::View<float *[8], fvm::MemSpace>::host_mirror_type hostArrowData;
+  // Vulkan vertex buffers seen as views (rows laid out like the attributes)
+  template <int N>
+  using BufferView = Kokkos::View<float *[N], Kokkos::LayoutRight, fvm::MemSpace,
+                                  Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+  BufferView<2> vertexData; // value, visible
+  BufferView<8> arrowData;  // ArrowInstance
+  BufferView<12> edgeData;  // EdgeInstance
 
   void buildFaceMesh(const fvm::Mesh &mesh);
   void buildCellMesh(const fvm::Mesh &mesh); // 2D meshes

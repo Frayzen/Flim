@@ -34,6 +34,13 @@ Values fromScalars(const Vector &v, const std::string &label) {
   return res;
 }
 
+// values -= delta (scalar fields)
+void subtract(const Values &values, const Vector &delta) {
+  Kokkos::parallel_for(
+      "fvm_newton_update", Policy(0, static_cast<int>(values.extent(0))),
+      KOKKOS_LAMBDA(const int i) { values(i).x -= delta(i); });
+}
+
 double norm(const Vector &v) {
   double s = 0;
   Kokkos::parallel_reduce(
@@ -416,10 +423,7 @@ void Runtime::solveStatement(const Statement &st) {
     Vector delta("newton_delta", n);
     SolveInfo lin = solveLinear(j, rx, delta);
     info.linear += lin.iterations;
-    auto values = u.values;
-    Kokkos::parallel_for(
-        "fvm_newton_update", Policy(0, n),
-        KOKKOS_LAMBDA(const int i) { values(i).x -= delta(i); });
+    subtract(u.values, delta);
     rx = residual();
     info.finalResidual = norm(rx);
     if (!std::isfinite(info.finalResidual))

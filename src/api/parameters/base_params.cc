@@ -1,5 +1,6 @@
 #include "base_params.hh"
 #include "utils/checks.hh"
+#include <cassert>
 namespace Flim {
 
 // Uniforms

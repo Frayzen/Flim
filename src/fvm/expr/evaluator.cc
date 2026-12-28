@@ -13,6 +13,34 @@ Kokkos::View<const Instr *, MemSpace> uploadCode(const std::vector<Instr> &code,
   Kokkos::deep_copy(dev, host);
   return dev;
 }
+
+// Context with the hoisted reductions of `program` computed. Not a member:
+// nvcc forbids kernels in private member functions.
+EvalContext prepare(const DeviceMesh &mesh, const DeviceProgram &program,
+                    const Inputs &inputs) {
+  EvalContext ctx;
+  ctx.mesh = mesh;
+  ctx.vars = inputs.vars;
+  for (int f = 0; f < MaxFields; f++)
+    ctx.fields[f] = inputs.fields[f];
+
+  // Hoisted reductions, in order (each may read the previous ones)
+  Kokkos::View<Val *, MemSpace> globals("globals",
+                                        program.globalCodes.size());
+  ctx.globals = globals;
+  for (size_t g = 0; g < program.globalCodes.size(); g++) {
+    ctx.code = program.globalCodes[g];
+    Val total;
+    Kokkos::parallel_reduce(
+        "fvm_global_reduction",
+        Kokkos::RangePolicy<ExecSpace>(0, mesh.count[program.globalLocations[g]]),
+        KOKKOS_LAMBDA(const int i, Val &acc) { acc += evaluate(ctx, i); },
+        Kokkos::Sum<Val>(total));
+    Kokkos::deep_copy(Kokkos::subview(globals, g), total);
+  }
+  ctx.code = program.code;
+  return ctx;
+}
 } // namespace
 
 DeviceProgram Evaluator::upload(const CompiledFunction &fn) const {
@@ -30,35 +58,9 @@ DeviceProgram Evaluator::upload(const CompiledFunction &fn) const {
   return p;
 }
 
-EvalContext Evaluator::prepare(const DeviceProgram &program,
-                               const Inputs &inputs) const {
-  EvalContext ctx;
-  ctx.mesh = m_mesh;
-  ctx.vars = inputs.vars;
-  for (int f = 0; f < MaxFields; f++)
-    ctx.fields[f] = inputs.fields[f];
-
-  // Hoisted reductions, in order (each may read the previous ones)
-  Kokkos::View<Val *, MemSpace> globals("globals",
-                                        program.globalCodes.size());
-  ctx.globals = globals;
-  for (size_t g = 0; g < program.globalCodes.size(); g++) {
-    ctx.code = program.globalCodes[g];
-    Val total;
-    Kokkos::parallel_reduce(
-        "fvm_global_reduction",
-        Kokkos::RangePolicy<ExecSpace>(0, m_mesh.count[program.globalLocations[g]]),
-        KOKKOS_LAMBDA(const int i, Val &acc) { acc += evaluate(ctx, i); },
-        Kokkos::Sum<Val>(total));
-    Kokkos::deep_copy(Kokkos::subview(globals, g), total);
-  }
-  ctx.code = program.code;
-  return ctx;
-}
-
 void Evaluator::runInto(const DeviceProgram &program, const Inputs &inputs,
                         Kokkos::View<Val *, MemSpace> out) const {
-  const EvalContext ctx = prepare(program, inputs);
+  const EvalContext ctx = prepare(m_mesh, program, inputs);
   Kokkos::parallel_for(
       "fvm_evaluate_into",
       Kokkos::RangePolicy<ExecSpace>(0, static_cast<int>(out.extent(0))),
@@ -68,7 +70,7 @@ void Evaluator::runInto(const DeviceProgram &program, const Inputs &inputs,
 
 EvalResult Evaluator::run(const DeviceProgram &program,
                           const Inputs &inputs) const {
-  const EvalContext ctx = prepare(program, inputs);
+  const EvalContext ctx = prepare(m_mesh, program, inputs);
   EvalResult res;
   res.location = program.location;
   res.type = program.type;

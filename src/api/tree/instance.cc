@@ -1,4 +1,5 @@
 #include "instance.hh"
+#include <cassert>
 #include "api/scene.hh"
 #include "vulkan/rendering/renderer.hh"
 namespace Flim {

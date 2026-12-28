@@ -114,8 +114,8 @@ Buffer::~Buffer() {
     // File descriptor ownership transferred to HIP, don't close it here
     // close(externalFd);  // REMOVE THIS - HIP owns the FD now
 #elif defined(FLIM_CUDA)
-    CUDA_CHECK(
-        cudaDestroyExternalMemory(extMem)); // This invalidates externalPtr
+    CUDA_CHECK(cudaFree(externalPtr)); // unmaps it
+    CUDA_CHECK(cudaDestroyExternalMemory(extMem));
     // Don't close externalFd - CUDA driver owns it
     // close(externalFd);  // REMOVE THIS
 #endif
@@ -134,6 +134,9 @@ void Buffer::create(VkBufferUsageFlags usage,
 
   // std::cout << "CREATE BUF " << name << std::endl;
   if (external) {
+    // Shared with the GPU backend of Kokkos: never in host memory
+    properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+
     static VkExportMemoryAllocateInfo exportInfo{};
     exportInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
     exportInfo.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
@@ -191,8 +194,10 @@ void Buffer::create(VkBufferUsageFlags usage,
     auto vkGetMemoryFdKHR = (PFN_vkGetMemoryFdKHR)vkGetInstanceProcAddr(
         context.instance, "vkGetMemoryFdKHR");
 
-    assert(vkGetMemoryFdKHR(context.device, &getFdInfo, &externalFd) ==
-           VK_SUCCESS);
+    // (not in an assert: it must also run with NDEBUG)
+    if (!vkGetMemoryFdKHR ||
+        vkGetMemoryFdKHR(context.device, &getFdInfo, &externalFd) != VK_SUCCESS)
+      throw std::runtime_error("failed to export the memory of buffer " + name);
 #ifdef FLIM_HIP
     HIP_CHECK(hipSetDevice(0));
 
@@ -214,16 +219,17 @@ void Buffer::create(VkBufferUsageFlags usage,
         hipExternalMemoryGetMappedBuffer(&externalPtr, extMem, &bufferDesc));
 
 #elif defined(FLIM_CUDA)
-    // Set CUDA device
-    CUDA_CHECK(cudaSetDevice(0));
-
-    // Import the memory handle into CUDA
+    // Import the memory handle into CUDA, on the current device: the one of
+    // Kokkos, that DeviceManager also selects for Vulkan
     cudaExternalMemoryHandleDesc extMemHandleDesc = {};
     extMemHandleDesc.type = cudaExternalMemoryHandleTypeOpaqueFd;
     extMemHandleDesc.handle.fd = externalFd;
-    extMemHandleDesc.size = size;
+    extMemHandleDesc.size = memRequirements.size; // of the allocation
 
-    CUDA_CHECK(cudaImportExternalMemory(&extMem, &extMemHandleDesc));
+    if (cudaError_t e = cudaImportExternalMemory(&extMem, &extMemHandleDesc);
+        e != cudaSuccess)
+      throw std::runtime_error("CUDA cannot import the Vulkan buffer " + name +
+                               ": " + cudaGetErrorString(e));
 
     // Map the external memory to a CUDA buffer
     cudaExternalMemoryBufferDesc bufferDesc = {};
@@ -231,14 +237,19 @@ void Buffer::create(VkBufferUsageFlags usage,
     bufferDesc.size = size;
     bufferDesc.flags = 0; // Must be 0 for now (reserved for future use)
 
-    CUDA_CHECK(
-        cudaExternalMemoryGetMappedBuffer(&externalPtr, extMem, &bufferDesc));
+    if (cudaError_t e =
+            cudaExternalMemoryGetMappedBuffer(&externalPtr, extMem, &bufferDesc);
+        e != cudaSuccess)
+      throw std::runtime_error("CUDA cannot map the Vulkan buffer " + name +
+                               ": " + cudaGetErrorString(e));
 #endif
   }
 }
 
-const void *Buffer::getExternalPtr() const {
-  assert(external);
+void *Buffer::getExternalPtr() const {
+  if (!externalPtr)
+    throw std::runtime_error("buffer " + name + " is not shared with a GPU "
+                             "backend (CUDA or HIP) of Kokkos");
   return externalPtr;
 }
 } // namespace Flim

@@ -1,5 +1,6 @@
 #include "vulkan/buffers/attribute_descriptors.hh"
 #include "api/render/mesh.hh"
+#include "utils/backend.hh"
 #include "utils/checks.hh"
 #include "vulkan/buffers/descriptor_holder.hh"
 #include <cassert>
@@ -12,7 +13,8 @@ namespace Flim {
 AttributeDescriptor::AttributeDescriptor(int binding, AttributeRate rate)
     : BufferHolder(), binding(binding), usesPreviousFrame(false), rate(rate),
       size(0), updateFunction(nullptr), isSingleBuffered(false),
-      isComputeFriendly(false), isOnlySetup(false) {};
+      isComputeFriendly(false), isKernelWritten(false),
+      isOnlySetup(false) {};
 
 AttributeDescriptor &AttributeDescriptor::add(long offset, VkFormat format) {
   offsets.push_back(std::make_pair(offset, format));
@@ -79,6 +81,17 @@ void AttributeDescriptor::setup() {
   size_t bufSize = getAmount(*getAttachedMesh(), rate) * size;
   static auto memProp = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  if (isKernelWritten) {
+#if defined(FLIM_CUDA) || defined(FLIM_HIP)
+    setupBuffers("kernel attribute", bufSize,
+                 usage | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, true);
+#else // the kernels run on the CPU: they write the mapped memory
+    setupBuffers("kernel attribute", bufSize, usage, memProp, false);
+    getKernelBuffer().map();
+#endif
+    return;
+  }
   setupBuffers("attribute descriptor", bufSize, usage, memProp,
                isComputeFriendly);
 
@@ -128,8 +141,14 @@ AttributeDescriptor &AttributeDescriptor::singleBuffered(bool val) {
   return *this;
 }
 
+AttributeDescriptor &AttributeDescriptor::kernelWritten(bool val) {
+  isKernelWritten = val;
+  isSingleBuffered = val;
+  return *this;
+}
+
 void AttributeDescriptor::update() {
-  if (isOnlySetup)
+  if (isOnlySetup || isKernelWritten)
     return;
   updateFunction(*getAttachedMesh(), getBuffer()->getPtr());
 }

@@ -159,7 +159,7 @@ SparseMatrix matrixPattern(const DeviceMesh &mesh, const CompiledFunction &r,
     amountColors = std::max(amountColors, c + 1);
   }
 
-  auto upload = [](const std::vector<int> &v, const char *label) {
+  auto upload = [](const std::vector<int> &v, const std::string &label) {
     Kokkos::View<int *, Kokkos::HostSpace> host(label, v.size());
     std::copy(v.begin(), v.end(), host.data());
     return Kokkos::create_mirror_view_and_copy(MemSpace(), host);

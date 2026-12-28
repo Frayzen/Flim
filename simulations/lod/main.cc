@@ -53,7 +53,7 @@ int main() {
   Kokkos::View<Vertex *> vertices =
       getAttributeBufferView<Vertex>(
           rd, BINDING_DEFAULT_VERTICES_ATTRIBUTES);
-  Kokkos::View<Vector3<uint32_t> *> indices = getIndexBufferView(rd);
+  Kokkos::View<Vector3uW *> indices = getIndexBufferView(rd);
 
   api.run([&](float deltaTime) {
     ImGui::InputInt("Amount of ecol", &ecol);

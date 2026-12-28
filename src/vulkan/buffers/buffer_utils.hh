@@ -8,15 +8,15 @@ namespace Flim {
 
 class Buffer {
 public:
+  // Filled once from the host through a staging buffer: lives in GPU memory
   Buffer(std::string name, void *ptr, int size, VkBufferUsageFlags usage = 0,
          VkMemoryPropertyFlags properties = 0, bool external = false)
       : Buffer(name, size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-               properties | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-               external) {
+               properties | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, external) {
     populate(ptr);
   };
 
+  // external: the memory is always GPU local, and shared with CUDA / HIP
   Buffer(std::string name, int size,
          VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
          VkMemoryPropertyFlags properties = 0, bool external = false)
@@ -39,7 +39,11 @@ public:
   ~Buffer();
 
   const std::string name;
-  const void *getExternalPtr() const;
+  // CUDA / HIP address of an external buffer
+  void *getExternalPtr() const;
+  // Address usable by the kernels of the default Kokkos execution space: the
+  // Vulkan memory itself, shared (GPU backends) or mapped (CPU backends)
+  void *getKernelPtr() const { return external ? getExternalPtr() : mappedPtr; }
 
 private:
   void create(VkBufferUsageFlags usage, VkMemoryPropertyFlags properties);
@@ -50,7 +54,7 @@ private:
 
   bool external;
   void *externalPtr;
-  int externalFd;
+  int externalFd = -1;
 
 #ifdef FLIM_HIP
   hipExternalMemory_t extMem = nullptr;

@@ -1,9 +1,11 @@
 #include "device_manager.hh"
+#include "utils/backend.hh"
 #include "vulkan/context.hh"
 #include "vulkan/device/device_utils.hh"
 #include "vulkan/swap_chain/swap_chain_utils.hh"
 
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <set>
@@ -39,8 +41,28 @@ static bool checkDeviceExtensionSupport(VkPhysicalDevice device) {
   return requiredExtensions.empty();
 }
 
+// Whether CUDA (hence Kokkos) currently runs on this device: buffers can only
+// be shared inside one GPU
+static bool isKernelDevice([[maybe_unused]] VkPhysicalDevice device) {
+#ifdef FLIM_CUDA
+  VkPhysicalDeviceIDProperties id{};
+  id.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
+  VkPhysicalDeviceProperties2 props{};
+  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  props.pNext = &id;
+  vkGetPhysicalDeviceProperties2(device, &props);
+  int current = 0;
+  cudaDeviceProp cuda{};
+  return cudaGetDevice(&current) == cudaSuccess &&
+         cudaGetDeviceProperties(&cuda, current) == cudaSuccess &&
+         std::memcmp(cuda.uuid.bytes, id.deviceUUID, VK_UUID_SIZE) == 0;
+#else
+  return false;
+#endif
+}
+
 static int rateDeviceSuitability(VkPhysicalDevice device) {
-  int score = 0;
+  int score = isKernelDevice(device) ? 1000000 : 0;
   VkPhysicalDeviceProperties deviceProperties;
   vkGetPhysicalDeviceProperties(device, &deviceProperties);
   // Discrete GPUs have a significant performance advantage

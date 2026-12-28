@@ -64,6 +64,11 @@ public:
   AttributeDescriptor &onlySetup(bool val = true);
   AttributeDescriptor &computeFriendly(bool val = true);
   AttributeDescriptor &singleBuffered(bool val = true);
+  // Only written by Kokkos kernels, directly in the Vulkan buffer (see
+  // getKernelBuffer): nothing goes through the host. Frames are waited for
+  // before the next one is prepared, so a single buffer is enough.
+  AttributeDescriptor &kernelWritten(bool val = true);
+  Buffer &getKernelBuffer() const { return *getBuffer(0); }
 
   template <typename T> AttributeDescriptor &attach() {
     return attach<T>([](const Mesh &, T *) {});
@@ -103,6 +108,7 @@ protected:
   bool isOnlySetup;
   bool isSingleBuffered;
   bool isComputeFriendly;
+  bool isKernelWritten;
   VkDescriptorBufferInfo storageBufferInfo;
 
   std::function<void(const Mesh &m, void *)> updateFunction;

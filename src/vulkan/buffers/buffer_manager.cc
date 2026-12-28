@@ -1,4 +1,5 @@
 #include "buffer_manager.hh"
+#include <cassert>
 #include "consts.hh"
 #include "vulkan/context.hh"
 #include <memory>

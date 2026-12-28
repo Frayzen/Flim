@@ -56,6 +56,7 @@ inline void setDebugObjectName(VkObjectType objectType, uint64_t obj,
   auto vkSetDebugUtilsObjectNameEXT =
       (PFN_vkSetDebugUtilsObjectNameEXT)vkGetInstanceProcAddr(
           context.instance, "vkSetDebugUtilsObjectNameEXT");
-  vkSetDebugUtilsObjectNameEXT(context.device, &debugInfo);
+  if (vkSetDebugUtilsObjectNameEXT) // absent without validation layers
+    vkSetDebugUtilsObjectNameEXT(context.device, &debugInfo);
 }
 }; // namespace Flim

@@ -230,7 +230,7 @@ in 1D, edges are the cells.
                                                                          │
                                                exports (frames by name and time)
                                                                          │
-                                       field_view ──► host mirror ──► Vulkan buffers
+                             field_view kernels ──► Vulkan vertex buffers (GPU memory)
 ```
 
 - `src/fvm/mesh`: the FVMcpp mesh extended to 3D (polygon faces,
@@ -245,9 +245,11 @@ in 1D, edges are the cells.
 - `simulations/fields`: the application (`app`, `actions`, `panels`,
   `theme`); `res/`: demo scripts and these images.
 
-Results go through a host mirror into mapped Vulkan buffers. With a CUDA or
-HIP Kokkos, the external-memory path of `src/vulkan/buffers` (already used by
-the cloth simulation) can replace that copy without touching the runtime.
+Fields stay in GPU memory from their computation to the screen: the kernels of
+`field_view` write straight into the device local Vulkan vertex buffers, shared
+with CUDA or HIP through external memory (`src/vulkan/buffers`). The host only
+gets scalars (reductions, printed values), and builds what depends on the mesh
+alone: its connectivity, and the pattern and coloring of the matrices.
 
 ---
 
@@ -257,7 +259,8 @@ the cloth simulation) can replace that copy without touching the runtime.
 - [Mamba](https://mamba.readthedocs.io/en/latest/installation/mamba-installation.html)
   or [Conda](https://docs.conda.io/projects/conda/en/latest/user-guide/install/index.html)
 - [Kokkos](https://github.com/kokkos/kokkos) compiled for your target
-  architecture (OpenMP, CUDA or HIP)
+  architecture with a GPU backend (CUDA or HIP). `-DFLIM_ALLOW_CPU=ON` accepts
+  a CPU only Kokkos (OpenMP)
 
 ### Environment
 `setup-dev.sh` installs the dependencies with Mamba or Conda and sets up the

@@ -1,4 +1,5 @@
 #include "renderer.hh"
+#include <cassert>
 
 #include "api/parameters/render_params.hh"
 #include "api/render/mesh.hh"

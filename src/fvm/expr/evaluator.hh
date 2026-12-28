@@ -75,8 +75,6 @@ public:
 
 private:
   DeviceMesh m_mesh;
-  // Context with the hoisted reductions of `program` computed
-  EvalContext prepare(const DeviceProgram &program, const Inputs &inputs) const;
 };
 
 } // namespace fvm

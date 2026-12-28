@@ -75,6 +75,18 @@ if(NOT FLIM_BUILD_RENDERER)
   return()
 endif()
 
+# Fields are computed on the GPU, in memory shared with Vulkan. A Kokkos without
+# GPU backend would silently run every kernel on the CPU.
+option(FLIM_ALLOW_CPU "Accept a Kokkos without GPU backend (CPU kernels)" OFF)
+if(NOT Kokkos_ENABLE_CUDA AND NOT Kokkos_ENABLE_HIP)
+  if(NOT FLIM_ALLOW_CPU)
+    message(FATAL_ERROR "Kokkos has no GPU backend (devices: ${Kokkos_DEVICES})."
+                        " Install it with CUDA or HIP, or configure with "
+                        "-DFLIM_ALLOW_CPU=ON to run the kernels on the CPU.")
+  endif()
+  message(WARNING "Kokkos has no GPU backend: kernels run on the CPU")
+endif()
+
 # -----------------------------------------------------------------
 # flim: Vulkan renderer
 # -----------------------------------------------------------------

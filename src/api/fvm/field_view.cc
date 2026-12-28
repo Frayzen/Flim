@@ -39,6 +39,20 @@ Mesh createTube(int segments) {
   }
   return MeshUtils::createFromData(std::move(vertices), std::move(triangles));
 }
+
+// The Vulkan buffer of an attribute written by kernels, as rows of N floats
+template <int N>
+Kokkos::View<float *[N], Kokkos::LayoutRight, fvm::MemSpace,
+             Kokkos::MemoryTraits<Kokkos::Unmanaged>>
+kernelView(const RenderParams &params, int binding, size_t rows) {
+  const Buffer &buffer =
+      params.getAttributeDescriptors().at(binding)->getKernelBuffer();
+  CHECK(size_t(buffer.getSize()) == rows * N * sizeof(float),
+        "unexpected size of a kernel written attribute");
+  return Kokkos::View<float *[N], Kokkos::LayoutRight, fvm::MemSpace,
+                      Kokkos::MemoryTraits<Kokkos::Unmanaged>>(
+      static_cast<float *>(buffer.getKernelPtr()), rows);
+}
 } // namespace
 
 FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
@@ -71,24 +85,17 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   faceShown = Kokkos::View<int *, fvm::MemSpace>("face_shown",
                                                  dmesh.count[fvm::LocationFace]);
   {
-    Kokkos::View<int *[2], Kokkos::HostSpace> nodes("edge_nodes", amountEdges);
+    edgeNodes = Kokkos::View<int *[2], fvm::MemSpace>("edge_nodes", amountEdges);
+    auto nodes = Kokkos::create_mirror_view(edgeNodes);
     const auto &conn = mesh.topology.edgeToNodes();
     for (fvm::EdgeId e : mesh.topology.edges())
       for (int k = 0; k < 2; k++)
         nodes(static_cast<size_t>(e), k) = static_cast<int>(conn[e][k]);
-    edgeNodes = Kokkos::create_mirror_view_and_copy(fvm::MemSpace(), nodes);
+    Kokkos::deep_copy(edgeNodes, nodes);
   }
-  edgeData = Kokkos::View<float *[12], fvm::MemSpace>("field_edge_data", amountEdges);
-  hostEdgeData = Kokkos::create_mirror_view(edgeData);
 
   cellVisible = Kokkos::View<int *, fvm::MemSpace>(
       "cell_visible", dmesh.count[fvm::LocationCell]);
-  vertexData = Kokkos::View<float *[2], fvm::MemSpace>("field_vertex_data",
-                                                       faceMesh.vertices.size());
-  hostVertexData = Kokkos::create_mirror_view(vertexData);
-  arrowData =
-      Kokkos::View<float *[8], fvm::MemSpace>("field_arrow_data", amountArrows);
-  hostArrowData = Kokkos::create_mirror_view(arrowData);
 
   // Faces
   ParamsUtils::createViewMatrixUniform(faceParams, BINDING_DEFAULT_VIEWS_UNIFORM,
@@ -100,10 +107,8 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   ParamsUtils::createInstanceMatrixAttribute(faceParams,
                                              BINDING_DEFAULT_INSTANCES_ATTRIBUTE);
   faceParams.setAttribute(BINDING_FIELD_ATTRIBUTE)
-      .attach<Vector2f>([this](const Mesh &m, Vector2f *out) {
-        std::memcpy(static_cast<void *>(out), hostVertexData.data(),
-                    m.vertices.size() * sizeof(Vector2f));
-      })
+      .attach<Vector2f>()
+      .kernelWritten()
       .add(0, VK_FORMAT_R32G32_SFLOAT);
   faceParams.vertexShader = Shader("shaders/field.vert.spv");
   faceParams.fragmentShader = Shader("shaders/field.frag.spv");
@@ -119,10 +124,8 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   ParamsUtils::createVerticesAttribute(arrowParams,
                                        BINDING_DEFAULT_VERTICES_ATTRIBUTES);
   arrowParams.setAttribute(BINDING_ARROW_INSTANCE, AttributeRate::INSTANCE)
-      .attach<ArrowInstance>([this](const Mesh &m, ArrowInstance *out) {
-        std::memcpy(static_cast<void *>(out), hostArrowData.data(),
-                    m.instances.size() * sizeof(ArrowInstance));
-      })
+      .attach<ArrowInstance>()
+      .kernelWritten()
       .add(offsetof(ArrowInstance, posLength), VK_FORMAT_R32G32B32A32_SFLOAT)
       .add(offsetof(ArrowInstance, dirValue), VK_FORMAT_R32G32B32A32_SFLOAT);
   arrowParams.vertexShader = Shader("shaders/arrow.vert.spv");
@@ -140,10 +143,8 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   ParamsUtils::createVerticesAttribute(edgeParams,
                                        BINDING_DEFAULT_VERTICES_ATTRIBUTES);
   edgeParams.setAttribute(BINDING_ARROW_INSTANCE, AttributeRate::INSTANCE)
-      .attach<EdgeInstance>([this](const Mesh &m, EdgeInstance *out) {
-        std::memcpy(static_cast<void *>(out), hostEdgeData.data(),
-                    m.instances.size() * sizeof(EdgeInstance));
-      })
+      .attach<EdgeInstance>()
+      .kernelWritten()
       .add(offsetof(EdgeInstance, posLength), VK_FORMAT_R32G32B32A32_SFLOAT)
       .add(offsetof(EdgeInstance, dirValue), VK_FORMAT_R32G32B32A32_SFLOAT)
       .add(offsetof(EdgeInstance, radius), VK_FORMAT_R32G32B32A32_SFLOAT);
@@ -154,10 +155,19 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   for (int i = 0; i < amountEdges; i++)
     scene.instantiate(edgeMesh);
 
+  // Create the Vulkan buffers now: the kernels write into them
+  for (const Mesh *m : {&faceMesh, &arrowMesh, &edgeMesh})
+    scene.renderers.at(m->id)->setup();
+  vertexData = kernelView<2>(faceParams, BINDING_FIELD_ATTRIBUTE,
+                             faceMesh.vertices.size());
+  arrowData = kernelView<8>(arrowParams, BINDING_ARROW_INSTANCE, amountArrows);
+  edgeData = kernelView<12>(edgeParams, BINDING_ARROW_INSTANCE, amountEdges);
+
   refresh();
 }
 
 FieldView::~FieldView() {
+  Kokkos::fence("field_view_destroy"); // no kernel may still use the buffers
   vkDeviceWaitIdle(context.device);
   scene.renderers.erase(faceMesh.id);
   scene.renderers.erase(arrowMesh.id);
@@ -203,7 +213,7 @@ void FieldView::buildCellMesh(const fvm::Mesh &mesh) {
   }
   faceMesh = MeshUtils::createFromData(std::move(vertices), std::move(triangles));
 
-  auto upload = [](const std::vector<int> &src, const char *name) {
+  auto upload = [](const std::vector<int> &src, const std::string &name) {
     Kokkos::View<int *, Kokkos::HostSpace> host(name, src.size());
     std::memcpy(host.data(), src.data(), src.size() * sizeof(int));
     return Kokkos::create_mirror_view_and_copy(fvm::MemSpace(), host);
@@ -246,7 +256,7 @@ void FieldView::buildFaceMesh(const fvm::Mesh &mesh) {
   }
   faceMesh = MeshUtils::createFromData(std::move(vertices), std::move(triangles));
 
-  auto upload = [](const std::vector<int> &src, const char *name) {
+  auto upload = [](const std::vector<int> &src, const std::string &name) {
     Kokkos::View<int *, Kokkos::HostSpace> host(name, src.size());
     std::memcpy(host.data(), src.data(), src.size() * sizeof(int));
     return Kokkos::create_mirror_view_and_copy(fvm::MemSpace(), host);
@@ -439,10 +449,8 @@ void FieldView::refresh() {
         arrows(i, 7) = static_cast<float>(fvm::project(v, true, component));
       });
 
-  // Transfer to the host mirrors read by the vertex attributes
-  Kokkos::deep_copy(hostVertexData, vertexData);
-  Kokkos::deep_copy(hostArrowData, arrowData);
-  Kokkos::deep_copy(hostEdgeData, edgeData);
+  // Vulkan reads these buffers in the frame submitted next
+  Kokkos::fence("field_view_refresh");
 }
 
 } // namespace Flim

@@ -25,10 +25,7 @@ const Renderer &Scene::registerMesh(Mesh &mesh, RenderParams &params) {
   if (renderers.contains(mesh.id))
     throw std::runtime_error("You cannot register twice the same mesh");
   assert(params.usable());
-  assert(
-      renderers
-          .insert(std::pair(mesh.id, std::make_shared<Renderer>(mesh, params)))
-          .second);
+  renderers.emplace(mesh.id, std::make_shared<Renderer>(mesh, params));
   return *renderers[mesh.id];
 }
 

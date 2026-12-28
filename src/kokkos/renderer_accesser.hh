@@ -35,7 +35,7 @@ getBufferView(const Buffer &buffer) {
                                             HostMemSpace>::accessible);
   assert(buffer.getSize() % sizeof(Type) == 0);
   return Kokkos::View<Type *, Kokkos::DefaultExecutionSpace>(
-      (Type *)buffer.getExternalPtr(), buffer.getSize() / sizeof(Type));
+      static_cast<Type *>(buffer.getExternalPtr()), buffer.getSize() / sizeof(Type));
 }
 
 template <typename Type>
@@ -49,7 +49,7 @@ getAttributeBufferView(const Renderer &r, int binding,
   throw std::runtime_error("Invalid binding");
 };
 
-Kokkos::View<Vector3uW *, Kokkos::DefaultExecutionSpace>
+inline Kokkos::View<Vector3uW *, Kokkos::DefaultExecutionSpace>
 getIndexBufferView(const Renderer &r) {
   return getBufferView<Vector3uW>(r.indexBuffer);
 }
