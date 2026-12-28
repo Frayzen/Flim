@@ -25,7 +25,18 @@ public:
 
   float speed;
   float sensivity;
+  // Angles in the units of TO_RAD (half degrees)
   float pitch, yaw, lockPitch;
+
+  // Part of the window the scene is projected into: x, y (from the top
+  // left), width, height, in fractions of the window
+  Vector4f viewport = Vector4f(0, 0, 1, 1);
+
+  // Looks along `direction` from `position` (sets yaw / pitch)
+  void lookFrom(const Vector3f &position, const Vector3f &direction);
+  Vector3f viewDirection() const;
+  // transform.rotation from yaw / pitch
+  void syncRotation();
 
   Matrix4f getProjMat(float screenRatio) const;
   Matrix4f getViewMat() const;

@@ -9,21 +9,47 @@
 
 namespace Flim {
 
+void Camera::syncRotation() {
+  transform.rotation = AngleAxisf(TO_RAD(yaw), Vector3f::UnitY()) *
+                       AngleAxisf(TO_RAD(pitch), Vector3f::UnitX());
+}
+
+Vector3f Camera::viewDirection() const {
+  const float p = TO_RAD(pitch), y = TO_RAD(yaw);
+  return Vector3f(-std::cos(p) * std::sin(y), std::sin(p),
+                  -std::cos(p) * std::cos(y));
+}
+
+void Camera::lookFrom(const Vector3f &position, const Vector3f &direction) {
+  const Vector3f d = direction.normalized();
+  transform.position = position;
+  // TO_RAD(a) = a * pi / 360
+  // Straight up / down: keep +Z up on screen (as ParaView)
+  if (std::abs(d.y()) > 0.9999f)
+    yaw = d.y() < 0 ? 360.0f : 0.0f;
+  else
+    yaw = std::atan2(-d.x(), -d.z()) * 360.0f / M_PI;
+  pitch = std::asin(std::clamp(d.y(), -1.0f, 1.0f)) * 360.0f / M_PI;
+  syncRotation();
+}
+
+// Pan in the view plane (WASD, HJKL), zoom with space / shift
 void Camera::handleInputs2D(double deltaTime) {
-  auto curSpeed = deltaTime * speed;
   auto win = scene.api.getWindow();
-  if (glfwGetKey(win, GLFW_KEY_D) == GLFW_PRESS)
-    transform.position += curSpeed * world_right;
-  if (glfwGetKey(win, GLFW_KEY_A) == GLFW_PRESS)
-    transform.position += curSpeed * -world_right;
-  if (glfwGetKey(win, GLFW_KEY_W) == GLFW_PRESS)
-    transform.position += curSpeed * world_up;
-  if (glfwGetKey(win, GLFW_KEY_S) == GLFW_PRESS)
-    transform.position += curSpeed * -world_up;
-  if (glfwGetKey(win, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS)
-    orthoScale += curSpeed;
-  if (glfwGetKey(win, GLFW_KEY_SPACE) == GLFW_PRESS)
-    orthoScale -= curSpeed;
+  auto pressed = [&](int key) { return glfwGetKey(win, key) == GLFW_PRESS; };
+  const float pan = deltaTime * orthoScale * 1.2f;
+  if (pressed(GLFW_KEY_D) || pressed(GLFW_KEY_L))
+    transform.position += pan * transform.right();
+  if (pressed(GLFW_KEY_A) || pressed(GLFW_KEY_H))
+    transform.position -= pan * transform.right();
+  if (pressed(GLFW_KEY_W) || pressed(GLFW_KEY_K))
+    transform.position += pan * transform.up();
+  if (pressed(GLFW_KEY_S) || pressed(GLFW_KEY_J))
+    transform.position -= pan * transform.up();
+  if (pressed(GLFW_KEY_LEFT_SHIFT))
+    orthoScale *= std::exp(1.5f * deltaTime);
+  if (pressed(GLFW_KEY_SPACE))
+    orthoScale *= std::exp(-1.5f * deltaTime);
   orthoScale = std::clamp(orthoScale, minOrthoScale, maxOrthoScale);
 }
 
@@ -54,8 +80,8 @@ void Camera::handleInputs3D(double deltaTime) {
     pitch += curSensivity;
   pitch = std::max(std::min(pitch, lockPitch), -lockPitch);
 
-  // Combine yaw and pitch (order matters: typically Yaw * Pitch)
-  transform.rotation = toQuaternion(0.0f, TO_RAD(pitch), TO_RAD(yaw));
+  // Inverse of the view rotation: front() is the view direction
+  syncRotation();
 }
 
 void Camera::handleInputs(double deltaTime) {
@@ -78,6 +104,15 @@ Matrix4f Camera::getViewMat() const {
 }
 
 Matrix4f Camera::getProjMat(float screenRatio) const {
+  // Projection into the viewport rectangle: aspect ratio of the rectangle,
+  // then NDC scaled / shifted onto it
+  const float w = std::max(viewport.z(), 1e-3f), h = std::max(viewport.w(), 1e-3f);
+  Eigen::Matrix4f region = Eigen::Matrix4f::Identity();
+  region(0, 0) = w;
+  region(1, 1) = h;
+  region(0, 3) = 2.0f * viewport.x() + w - 1.0f;
+  region(1, 3) = 2.0f * viewport.y() + h - 1.0f;
+  screenRatio *= w / h;
 
   if (is2D) {
     Eigen::Matrix4f ortho = Eigen::Matrix4f::Identity();
@@ -94,7 +129,7 @@ Matrix4f Camera::getProjMat(float screenRatio) const {
     ortho(0, 3) = -(right + left) / (right - left);
     ortho(1, 3) = -(top + bottom) / (top - bottom);
     ortho(2, 3) = -(near) / (far - near);
-    return ortho;
+    return region * ortho;
   } else {
     Eigen::Matrix4f proj = Eigen::Matrix4f::Identity();
     // Perspective projection
@@ -107,7 +142,7 @@ Matrix4f Camera::getProjMat(float screenRatio) const {
     proj(3, 2) = -1.0f;
     proj(3, 3) = 0.0f;
 
-    return proj;
+    return region * proj;
   }
 }
 Vector3f Camera::computeDir(int x, int y, int width, int height) const {

@@ -15,6 +15,7 @@ void Renderer::setup() {
   assert(mesh.triangles.size() > 0);
   setupDescriptors();
   pipeline->create();
+  setupDone = true;
 }
 
 const std::vector<Flim::Instance> &Renderer::getInstances() {

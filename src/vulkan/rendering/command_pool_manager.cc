@@ -1,4 +1,5 @@
 #include "command_pool_manager.hh"
+#include <cmath>
 #include "api/parameters/render_params.hh"
 #include "api/render/mesh.hh"
 #include "consts.hh"
@@ -275,7 +276,13 @@ bool CommandPoolManager::acquireFrame() {
   attachmentInfoKHR.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   // define the clear values to use for VK_ATTACHMENT_LOAD_OP_CLEAR, which we
   // used as load operation for the color attachment
-  attachmentInfoKHR.clearValue = {{0, 0, 0, 1.0f}};
+  auto linear = [](float c) {
+    return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+  };
+  attachmentInfoKHR.clearValue = {{linear(context.clearColor[0]),
+                                   linear(context.clearColor[1]),
+                                   linear(context.clearColor[2]),
+                                   context.clearColor[3]}};
 
   VkRenderingInfoKHR renderInfo{};
   renderInfo.sType = VK_STRUCTURE_TYPE_RENDERING_INFO_KHR;

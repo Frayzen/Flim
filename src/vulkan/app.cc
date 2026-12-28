@@ -74,7 +74,8 @@ void VulkanApplication::initVulkan() {
 
 void VulkanApplication::setupGraphics(Flim::Scene &scene) {
   for (auto &r : scene.renderers) {
-    r.second->setup();
+    if (!r.second->isSetup())
+      r.second->setup();
   }
   for (auto &c : scene.computers)
     c->setup();
@@ -108,6 +109,13 @@ bool VulkanApplication::mainLoop(const std::function<void(float)> &renderMethod,
     recreateSwapChain();
     return false;
   }
+
+  // Renderers registered after setupGraphics()
+  for (auto &r : scene.renderers)
+    if (!r.second->isSetup()) {
+      vkDeviceWaitIdle(context.device);
+      r.second->setup();
+    }
 
   for (auto &r : scene.renderers)
     r.second->update();

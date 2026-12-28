@@ -11,6 +11,8 @@ class VulkanContext {
 public:
   uint32_t currentImage;
   uint32_t currentUpdate;
+  // Background of the scene, sRGB (the swap chain is sRGB)
+  float clearColor[4] = {0.0f, 0.0f, 0.0f, 1.0f};
   VkInstance instance;
   GLFWwindow *window;
   VkPhysicalDevice physicalDevice;

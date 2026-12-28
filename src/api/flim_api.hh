@@ -4,6 +4,7 @@
 #include "vulkan/app.hh"
 #include <GLFW/glfw3.h>
 #include <functional>
+#include <vector>
 
 namespace Flim {
 
@@ -13,6 +14,9 @@ public:
   static FlimAPI init();
   int run(const std::function<void(float)> &renderMethod);
   int run();
+  // Runs `task` at the beginning of the next frame, before any command is
+  // recorded: the place to create or destroy renderers while running.
+  void defer(std::function<void()> task);
   void setupGraphics();
   Scene &getScene();
 
@@ -22,6 +26,7 @@ public:
 
 private:
   bool isGraphicsSetup;
+  std::vector<std::function<void()>> deferredTasks;
   VulkanApplication app;
   Scene scene;
   FlimAPI() : scene(*this), isGraphicsSetup(false) {};

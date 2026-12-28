@@ -1,0 +1,52 @@
+// Demo: geometry exports and the heat equation. A script runs top to bottom,
+// once (Enter runs it, then again at every edit).
+// Fields hold one value per element and live on the device: every
+// statement on a field runs in parallel. 'export' sends a field to the
+// viewer, under a name and at a time (pick the name with n / p).
+// g? shows the syntax, ? the keyboard shortcuts.
+
+// Geometry: functions of element indices (cell, face, edge or node)
+fn wave(cell c) = sin(3 * x(c)) * cos(3 * y(c)) * cos(2 * z(c))
+fn face_wave(face f) = sum(cell k in f : wave(k)) / sum(cell k in f : 1)
+// Green-Gauss gradient: face values times normals (a vector field: arrows)
+fn gradient(cell c) = sum(face f in c : area(f) * face_wave(f) * normal(f, c)) / vol(c)
+export wave
+export gradient
+export face_wave as "wave on faces"
+
+// Heat equation: implicit Euler, two point fluxes (order 1)
+let dt = 0.01
+let steps = 100
+field u(cell c) = exp(-20 * (x(c)^2 + y(c)^2 + z(c)^2))
+field u_old = u
+
+// Gradient on a face from its two cells: (u1 - u0) / ((x1 - x0).n) n, with
+// normal(f, k) pointing out of cell k (the sums give the differences)
+fn du(face f) = sum(cell k in f : -u(k) * normal(f, k))
+fn dx(face f) = sum(cell k in f : -dot(bary(k), normal(f, k)))
+fn grad_u(face f) = if(boundary(f), vec(0, 0, 0), du(f) / dx(f))   // no flux out
+// Fixed value on the boundary instead (Dirichlet), e.g. u = 0:
+// fn wall(face f) = 0
+// fn grad_u(face f) = if(boundary(f), sum(cell k in f : (wall(f) - u(k)) * normal(f, k) / dot(bary(f) - bary(k), normal(f, k))), du(f) / dx(f))
+
+// Divergence: what flows out through the faces, per volume
+fn flux(face f) = 0.05 * grad_u(f)
+fn div_flux(cell c) = sum(face f in c : area(f) * dot(flux(f), normal(f, c))) / vol(c)
+fn heat(cell c) = (u(c) - u_old(c)) / dt - div_flux(c)
+fn total() = sum(cell k : u(k) * vol(k))
+
+export u as temperature at 0
+export total at 0
+for n in 1..steps + 1 {
+  u_old = u
+  solve heat for u      // Newton: assembles d heat / d u, BiCGSTAB
+  export u as temperature at n * dt
+  export total at n * dt
+}
+print "total heat", total(), u
+
+// One step with an explicit matrix instead (heat = A u + r0, linear in u):
+//   matrix A = assemble(heat, u)
+//   field Au = A * u
+//   field rhs(cell c) = Au(c) - heat(c)
+//   u = solve(A, rhs)

@@ -211,6 +211,58 @@ Mesh MeshUtils::loadFromFile(const char *path, bool smoothNormals) {
   return Mesh();
 }
 
+Mesh MeshUtils::createFromData(std::vector<Vertex> vertices,
+                               std::vector<Triangle> triangles) {
+  Mesh model;
+  model.vertices = std::move(vertices);
+  model.triangles = std::move(triangles);
+  return model;
+}
+
+Mesh MeshUtils::createArrow(int segments, float shaftRadius, float headRadius,
+                            float headLength) {
+  Mesh model;
+  const float shaftLength = 1.0f - headLength;
+  // Lateral normal of the cone
+  const float coneSlope = headRadius / headLength;
+  auto ring = [&](float radius, float y, float normalY) {
+    uint32_t first = model.vertices.size();
+    for (int i = 0; i < segments; i++) {
+      float a = 2.0f * M_PI * i / segments;
+      Vertex v{};
+      v.pos = Vector3f(radius * std::cos(a), y, radius * std::sin(a));
+      v.normal = Vector3f(std::cos(a), normalY, std::sin(a)).normalized();
+      model.vertices.push_back(v);
+    }
+    return first;
+  };
+  auto quads = [&](uint32_t r0, uint32_t r1) {
+    for (int i = 0; i < segments; i++) {
+      uint32_t j = (i + 1) % segments;
+      model.triangles.push_back(Triangle(r0 + i, r1 + i, r1 + j));
+      model.triangles.push_back(Triangle(r0 + i, r1 + j, r0 + j));
+    }
+  };
+  auto cap = [&](uint32_t r, Vector3f center, Vector3f normal) {
+    Vertex v{};
+    v.pos = center;
+    v.normal = normal;
+    uint32_t c = model.vertices.size();
+    model.vertices.push_back(v);
+    for (int i = 0; i < segments; i++)
+      model.triangles.push_back(Triangle(c, r + (i + 1) % segments, r + i));
+  };
+  uint32_t shaftBottom = ring(shaftRadius, 0.0f, 0.0f);
+  uint32_t shaftTop = ring(shaftRadius, shaftLength, 0.0f);
+  quads(shaftBottom, shaftTop);
+  cap(shaftBottom, Vector3f(0, 0, 0), Vector3f(0, -1, 0));
+  uint32_t headBase = ring(headRadius, shaftLength, coneSlope);
+  uint32_t tip = ring(0.0f, 1.0f, coneSlope);
+  quads(headBase, tip);
+  cap(headBase, Vector3f(0, shaftLength, 0), Vector3f(0, -1, 0));
+  return model;
+}
+
 Mesh MeshUtils::createGrid(float length, int nbpts_width, int nbpts_height) {
   Mesh model;
   Vertex v{};

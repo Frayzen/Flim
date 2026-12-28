@@ -25,6 +25,7 @@ public:
   Renderer() = delete;
   void update();
   void setup();
+  bool isSetup() const { return setupDone; }
 
   const Buffer &getDrawCommandBuffer() const;
 
@@ -52,6 +53,7 @@ public:
   };
 
 private:
+  bool setupDone = false;
   int version;
   std::unique_ptr<Buffer> drawCmdBuffer;
 };

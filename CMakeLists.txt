@@ -1,7 +1,14 @@
 cmake_minimum_required(VERSION 3.10)
 project(Flim)
 
-include(${CMAKE_SOURCE_DIR}/cmake/Dependencies.cmake)
+# Build the Vulkan renderer (flim library, simulations, shaders). Turn it off to
+# only build the mesh / function core (flim_fvm) and its tests, which only
+# need Kokkos.
+option(FLIM_BUILD_RENDERER "Build the Vulkan renderer and simulations" ON)
+
+if(FLIM_BUILD_RENDERER)
+  include(${CMAKE_SOURCE_DIR}/cmake/Dependencies.cmake)
+endif()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wextra -Werror -pedantic -std=c++20")
@@ -25,7 +32,7 @@ if(InstallKokkos)
   endif()
   add_subdirectory(${kokkos_SOURCE_DIR})
 else()
-  find_package(Kokkos OPTIONAL)
+  find_package(Kokkos REQUIRED)
 endif()
 
 # -----------------------------------------------------------------
@@ -43,11 +50,40 @@ if(UseCcache)
   endif()
 endif()
 
+# -----------------------------------------------------------------
+# flim_fvm: 3D mesh + function language evaluated with Kokkos
+# -----------------------------------------------------------------
+file(GLOB_RECURSE fvm_sources src/fvm/*.cc)
+add_library(flim_fvm ${fvm_sources})
+target_include_directories(flim_fvm PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(flim_fvm PUBLIC Kokkos::kokkos)
+# Optional: compressed .vtu files
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+  target_link_libraries(flim_fvm PRIVATE ZLIB::ZLIB)
+  target_compile_definitions(flim_fvm PRIVATE FLIM_HAVE_ZLIB)
+else()
+  message(STATUS "zlib not found: compressed .vtu files cannot be read")
+endif()
+
+enable_testing()
+add_executable(fvm_tests tests/fvm_tests.cc)
+target_link_libraries(fvm_tests PRIVATE flim_fvm)
+add_test(NAME fvm_tests COMMAND fvm_tests)
+
+if(NOT FLIM_BUILD_RENDERER)
+  return()
+endif()
+
+# -----------------------------------------------------------------
+# flim: Vulkan renderer
+# -----------------------------------------------------------------
 file(GLOB_RECURSE sources src/*.cc)
-file(GLOB_RECURSE headers src/*.hh)
+list(FILTER sources EXCLUDE REGEX "${CMAKE_SOURCE_DIR}/src/fvm/.*")
 add_library(flim ${sources})
 
-target_link_libraries(flim ${Vulkan_LIBRARY} glfw Eigen3::Eigen assimp imgui)
+target_link_libraries(flim ${Vulkan_LIBRARY} glfw Eigen3::Eigen assimp imgui
+                      flim_fvm)
 target_include_directories(flim PUBLIC ${CMAKE_SOURCE_DIR}/src)
 
 if(Kokkos_ENABLE_HIP)
@@ -61,9 +97,6 @@ if(Kokkos_ENABLE_HIP)
     # right location.")
   endif()
 endif()
-
-add_executable(test ./test.cc)
-target_link_libraries(test Kokkos::kokkos Eigen3::Eigen)
 
 add_subdirectory(simulations)
 add_subdirectory(shaders)

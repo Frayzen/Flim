@@ -21,6 +21,10 @@ void FlimAPI::setupGraphics() {
   app.setupGraphics(scene);
 }
 
+void FlimAPI::defer(std::function<void()> task) {
+  deferredTasks.push_back(std::move(task));
+}
+
 bool FlimAPI::graphicsLoaded() const { return isGraphicsSetup; }
 
 int FlimAPI::run(const std::function<void(float)> &renderMethod) {
@@ -28,6 +32,10 @@ int FlimAPI::run(const std::function<void(float)> &renderMethod) {
   try {
     double lastTime = glfwGetTime();
     while (true) {
+      auto tasks = std::move(deferredTasks);
+      deferredTasks.clear();
+      for (auto &task : tasks)
+        task();
       if (app.mainLoop(renderMethod, scene))
         break;
       double curTime = glfwGetTime();
