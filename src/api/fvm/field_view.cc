@@ -115,7 +115,7 @@ FieldView::FieldView(Scene &scene, const fvm::Mesh &mesh,
   ParamsUtils::createViewMatrixUniform(
       arrowParams, BINDING_DEFAULT_VIEWS_UNIFORM, arrowMesh, scene.camera);
   arrowParams.setUniform(BINDING_FIELD_UNIFORM, FRAGMENT_SHADER_STAGE)
-      .attachObj(uniform);
+      .attachObj(arrowUniform);
   ParamsUtils::createVerticesAttribute(arrowParams,
                                        BINDING_DEFAULT_VERTICES_ATTRIBUTES);
   arrowParams.setAttribute(BINDING_ARROW_INSTANCE, AttributeRate::INSTANCE)
@@ -299,6 +299,9 @@ void FieldView::refresh() {
   // Results on segments (edges, and faces in 2D) are drawn as tubes
   const bool onSegments = loc == LocationEdge || (planar && loc == LocationFace);
   faceUniform.hasField = uniform.hasField && !onSegments;
+  arrowUniform = uniform;
+  if (planar && uniform.hasField)
+    arrowUniform.hasField = 2;
 
   const fvm::DeviceMesh dm = dmesh;
   const auto s = settings;
@@ -401,6 +404,7 @@ void FieldView::refresh() {
   const bool showArrows = vector && s.showArrows && maxNorm > 0;
   const int amount = loc >= 0 ? dm.count[loc] : 0;
   const double scale = s.arrowScale * cellSize / (maxNorm > 0 ? maxNorm : 1);
+  const float lift = static_cast<float>(0.1 * cellSize);
   Kokkos::parallel_for(
       "field_arrows", Policy(0, arrows.extent(0)), KOKKOS_LAMBDA(const int i) {
         for (int k = 0; k < 8; k++)
@@ -426,6 +430,8 @@ void FieldView::refresh() {
           return;
         for (int d = 0; d < 3; d++)
           arrows(i, d) = static_cast<float>(dm.position[loc](i, d));
+        if (isPlanar) // above the cells (2D meshes lie in z = 0)
+          arrows(i, 2) = lift;
         arrows(i, 3) = static_cast<float>(scale * n);
         arrows(i, 4) = static_cast<float>(v.x / n);
         arrows(i, 5) = static_cast<float>(v.y / n);

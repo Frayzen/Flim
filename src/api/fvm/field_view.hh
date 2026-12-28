@@ -105,7 +105,10 @@ private:
   RenderParams faceParams;
   RenderParams arrowParams;
   RenderParams edgeParams;
-  FieldUniform uniform;     // arrows and edges
+  FieldUniform uniform;     // edges
+  // Arrows: colored by value, or plain (hasField == 2) on 2D meshes, where
+  // they lie on cells of the same color
+  FieldUniform arrowUniform;
   FieldUniform faceUniform; // neutral when the result is on edges
 
   // render vertex -> (face, node) of the fvm mesh

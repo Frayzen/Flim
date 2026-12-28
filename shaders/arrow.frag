@@ -34,6 +34,8 @@ vec3 blueWhiteRed(float t) {
 vec3 colorOf(float value) {
     if (field.hasField == 0)
         return vec3(0.6);
+    if (field.hasField == 2) // 2D: plain, over cells colored by the same value
+        return vec3(0.08);
     float t = clamp((value - field.vmin) / max(field.vmax - field.vmin, 1e-30), 0.0, 1.0);
     if (field.colormap == 1)
         return blueWhiteRed(t);

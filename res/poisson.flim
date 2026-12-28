@@ -1,0 +1,31 @@
+// Demo: Poisson problem -div(grad u) = s, u = 0 on the boundary, solved with
+// an explicit matrix. Best on a 2D grid (g b, then 2 numbers: 64 64).
+
+// Two charges of opposite signs
+fn s(cell c) = (40 * exp(-40 * ((x(c) - 0.35)^2 + (y(c) + 0.2)^2))
+              - 40 * exp(-40 * ((x(c) + 0.35)^2 + (y(c) - 0.2)^2)))
+
+field u(cell c) = 0
+
+// Two point gradient on faces, u = 0 on the boundary (Dirichlet)
+fn du(face f) = sum(cell k in f : -u(k) * normal(f, k))
+fn dx(face f) = sum(cell k in f : -dot(bary(k), normal(f, k)))
+fn wall(face f) = sum(cell k in f : -u(k) * normal(f, k) / dot(bary(f) - bary(k), normal(f, k)))
+fn grad_u(face f) = if(boundary(f), wall(f), du(f) / dx(f))
+fn div_grad(cell c) = sum(face f in c : area(f) * dot(grad_u(f), normal(f, c))) / vol(c)
+
+// r(u) = A u + r0: assemble A once, then solve A u = -r0
+fn r(cell c) = -div_grad(c) - s(c)
+matrix A = assemble(r, u)
+field r0 = r
+field rhs(cell c) = -r0(c)
+u = solve(A, rhs)
+
+// The field -grad u on cells (Green-Gauss), shown as arrows
+fn uf(face f) = if(boundary(f), 0, sum(cell k in f : u(k)) / 2)
+fn e(cell c) = -sum(face f in c : area(f) * uf(f) * normal(f, c)) / vol(c)
+
+export s as source
+export u as potential
+export e as "electric field"
+print "potential", u
